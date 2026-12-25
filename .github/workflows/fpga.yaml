@@ -2,18 +2,15 @@ name: fpga
 
 on:
   push:
-    branches: []
-    paths:
-      - 'src/**'
-      - 'info.yaml'
-      - '.github/workflows/fpga.yaml'
+    # Comment out (or remove) the following line to run the FPGA workflow on every push:
+    branches: none
   workflow_dispatch:
 
 # =========================================================================
 # CONCURRENCY MANAGER (Cancels excessive outdated runs)
 # =========================================================================
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

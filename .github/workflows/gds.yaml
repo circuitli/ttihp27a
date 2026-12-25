@@ -121,8 +121,6 @@ jobs:
 
   pdk-drift-check:
     runs-on: ubuntu-24.04
-    env:
-      TEMPLATE_REPO: TinyTapeout/ttihp-verilog-template   
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
@@ -176,13 +174,13 @@ jobs:
           ACTION_REF: ${{ steps.actionref.outputs.ref }}
         run: |
           set -euo pipefail
-          # ttihp27a -> tinytapeout-ihp-27a (hyphens on BOTH sides of the version)
-          TEMPLATE=$(echo "$ACTION_REF" | sed -E 's/^ttihp([0-9]+[a-z]?)$/tinytapeout-ihp-\1/')
+          # Explicit repo name — never derive it from the ref by regex
+          TEMPLATE="TinyTapeout/tinytapeout-ihp-27a"
           echo "Template repo: ${TEMPLATE}"
-          SHA=$(gh api "repos/TinyTapeout/${TEMPLATE}/git/trees/HEAD" \
+          SHA=$(gh api "repos/${TEMPLATE}/git/trees/HEAD" \
             --jq '.tree[] | select(.path=="IHP-Open-PDK") | .sha' || true)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::No 40-char IHP-Open-PDK submodule SHA found in TinyTapeout/${TEMPLATE} — resolve it manually."
+            echo "::error::No 40-char IHP-Open-PDK submodule SHA found in ${TEMPLATE} — resolve it manually."
             exit 1
           }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
@@ -215,6 +213,51 @@ jobs:
             exit 1
           fi
           echo "✅ macros.yaml LibreLane ${MACRO_LL} matches the action bundle."
+
+  topmetal-check:
+    needs: gds
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download GDS artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eo pipefail
+          # tt_submission is produced by the gds job of THIS run
+          # (needs: gds). Never resolve it from workflow_run — that ID
+          # points at the triggering macros run, which has no GDS.
+          RUN_ID="${{ github.run_id }}"
+          gh run download "$RUN_ID" --name tt_submission --dir gds_drop/
+          echo "Downloaded tt_submission from run $RUN_ID"
+
+      - name: Count TopMetal1 shapes
+        env:
+          KLAYOUT_VERSION: "0.30.14"
+        run: |
+          set -euo pipefail
+          pip install "klayout==${KLAYOUT_VERSION}"
+          GDS=$(find gds_drop -name '*.gds' -printf '%s %p\n' | sort -rn | sed -n '1s/^[0-9]* //p')
+          [ -n "$GDS" ] || { echo "::error::No GDS in tt_submission"; exit 1; }
+          echo "Auditing: $GDS"
+          python - "$GDS" <<'EOF'
+          import sys, klayout.db as db
+          ly = db.Layout()
+          ly.read(sys.argv[1])
+          for name, layer, datatype in [("TopMetal1", 126, 0), ("TopMetal2", 134, 0)]:
+              ii = ly.find_layer(layer, datatype)
+              n = 0
+              if ii is not None:
+                  n = sum(ly.cell(c).shapes(ii).size() for c in range(ly.cells()))
+              print(f"{name} ({layer}/{datatype}): {n} shapes")
+              if n != 0:
+                  print(f"::error::{name} contains {n} shapes — TT reserves it for the chip-level grid; PDN profile regressed.")
+                  sys.exit(1)
+          print("✅ No TopMetal1/TopMetal2 shapes in project GDS.")
+          EOF
 
   precheck:
     needs: gds
@@ -273,12 +316,20 @@ jobs:
           RUN_ID: ${{ steps.resolve-id.outputs.run_id }}
         run: |
           set -eo pipefail
-          gh run download "$RUN_ID" --name precompiled-macros --dir macros/
-          echo "Loaded precompiled macros:"
-          ls -R macros/
+          if gh run download "$RUN_ID" --name precompiled-macros --dir macros/ 2>/dev/null \
+             && [ -n "$(ls -A macros/ 2>/dev/null)" ]; then
+            echo "Loaded precompiled macros:"
+            ls -R macros/
+          else
+            echo "::notice::'precompiled-macros' not available — continuing without macros."
+            rm -rf macros/
+          fi
 
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+        with:
+          pdk: ${{ needs.gds.outputs.pdk_name }}
+
 
   viewer:
     needs: [gds]
@@ -287,6 +338,9 @@ jobs:
       pages: write # to deploy to Pages
       id-token: write # to verify the deployment originates from an appropriate source
     steps:
-      - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a
+      - name: GDS Viewer
+        uses: TinyTapeout/tt-gds-action/viewer@ttihp27a
+        with:
+          pdk: ${{ needs.gds.outputs.pdk_name }}
 
   

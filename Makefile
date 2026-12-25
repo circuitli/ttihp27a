@@ -82,7 +82,7 @@ $(MACRO_NAMES):
 	fi; \
 	\
 	echo "📦 Extracting abstract views for macro: $@"; \
-	mkdir -p "$$(OUTPUT_DIR)/lef" "$$(OUTPUT_DIR)/lib" "$$(OUTPUT_DIR)/gds" "$$(OUTPUT_DIR)/nl" "$$(OUTPUT_DIR)/pnl" "$$(OUTPUT_DIR)/spef"; \
+	mkdir -p "$(OUTPUT_DIR)/lef" "$(OUTPUT_DIR)/lib" "$(OUTPUT_DIR)/gds" "$(OUTPUT_DIR)/nl" "$(OUTPUT_DIR)/pnl" "$(OUTPUT_DIR)/spef"; \
 	\
 	RAW_LEF=$$(find $(BUILD_DIR)/$@/runs/ -type f -name "*.lef" -print -quit); \
 	RAW_LIB=$$(find $(BUILD_DIR)/$@/runs/ -type f -name "*.lib" -print -quit); \
@@ -98,8 +98,7 @@ $(MACRO_NAMES):
 	if [ -n "$$RAW_PNL"  ]; then cp "$$RAW_PNL"  "$(OUTPUT_DIR)/pnl"; fi; \
 	if [ -n "$$RAW_SPEF" ]; then cp "$$RAW_SPEF" "$(OUTPUT_DIR)/spef"; fi; \
 	\
-	echo "✅ Successfully delivered abstract views for [$$@] to: $$(OUTPUT_DIR)"
-
+	echo "✅ Successfully delivered abstract views for [$@] to: $(OUTPUT_DIR)"
 
 # Clean environment workspace pass
 clean:
